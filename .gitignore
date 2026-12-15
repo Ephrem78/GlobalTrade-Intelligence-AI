@@ -42,3 +42,7 @@ Thumbs.db
 # Editor settings
 .vscode/
 .idea/
+
+# Generated metadata and packaging files
+data/_meta/
+*.egg-info/
