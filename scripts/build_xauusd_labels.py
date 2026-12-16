@@ -31,9 +31,9 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
 OUTPUT_DIR = PROJECT_ROOT / "data" / "processed"
 
-LABELS_OUTPUT_FILE = OUTPUT_DIR / "xauusd_m15_labels.parquet"
+LABELS_OUTPUT_FILE = OUTPUT_DIR / "xauusd_m15_labels_4r.parquet"
 
-DATASET_OUTPUT_FILE = OUTPUT_DIR / "xauusd_m15_dataset.parquet"
+DATASET_OUTPUT_FILE = OUTPUT_DIR / "xauusd_m15_dataset_4r.parquet"
 
 
 def validate_labels(labels: pd.DataFrame) -> None:
@@ -120,7 +120,12 @@ def main() -> None:
 
     print("\nSTEP 5: Generating trade labels...")
 
-    labels = create_trade_labels(features)
+    labels = create_trade_labels(
+        features,
+        stop_loss_atr=1.0,
+        take_profit_atr=4.0,
+        max_holding_candles=8,
+    )
 
     print("Generated labels:", len(labels))
 
