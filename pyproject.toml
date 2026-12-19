@@ -9,5 +9,15 @@ version = "0.1.0"
 description = "AI-powered financial market intelligence platform"
 requires-python = ">=3.12"
 
+dependencies = [
+    "fastapi",
+    "uvicorn[standard]",
+    "numpy",
+    "pandas",
+    "pyarrow",
+    "torch",
+    "scikit-learn",
+]
+
 [tool.setuptools.packages.find]
 where = ["src"]

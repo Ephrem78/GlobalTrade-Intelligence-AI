@@ -1,9 +1,15 @@
 from pathlib import Path
 import numpy as np
 import pandas as pd
+import os
 
 
-PROJECT_ROOT = Path(__file__).resolve().parents[3]
+PROJECT_ROOT = Path(
+    os.environ.get(
+        "GLOBALTRADE_PROJECT_ROOT",
+        Path(__file__).resolve().parents[3],
+    )
+)
 RAW_DATA_DIR = PROJECT_ROOT / "data" / "raw" / "dukascopy"
 
 PARQUET_DATA_DIR = (

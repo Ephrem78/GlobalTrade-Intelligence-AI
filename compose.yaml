@@ -1,0 +1,11 @@
+services:
+  globaltrade-api:
+    build: .
+    container_name: globaltrade-api
+    environment:
+      GLOBALTRADE_PROJECT_ROOT: /app
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./data/raw/dukascopy_2y/m1/Forex/Metals/XAU-USD:/app/data/raw/dukascopy_2y/m1/Forex/Metals/XAU-USD:ro
+    restart: unless-stopped
