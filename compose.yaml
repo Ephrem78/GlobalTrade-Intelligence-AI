@@ -4,8 +4,22 @@ services:
     container_name: globaltrade-api
     environment:
       GLOBALTRADE_PROJECT_ROOT: /app
+      GLOBALTRADE_OLLAMA_URL: http://host.docker.internal:11434
+      GLOBALTRADE_QDRANT_URL: http://qdrant:6333
     ports:
       - "8000:8000"
     volumes:
       - ./data/raw/dukascopy_2y/m1/Forex/Metals/XAU-USD:/app/data/raw/dukascopy_2y/m1/Forex/Metals/XAU-USD:ro
     restart: unless-stopped
+
+  qdrant:
+    image: qdrant/qdrant:latest
+    container_name: globaltrade-qdrant
+    ports:
+      - "6333:6333"
+    volumes:
+      - qdrant_storage:/qdrant/storage
+    restart: unless-stopped
+
+volumes:
+  qdrant_storage:

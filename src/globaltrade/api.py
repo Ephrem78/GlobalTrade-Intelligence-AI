@@ -1,26 +1,47 @@
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, Request
+from pydantic import BaseModel, Field
 
 from globaltrade.models.tcn import TCNInference
 from globaltrade.prediction.pipeline import (
     generate_prediction,
     MODEL_PATH,
 )
+from globaltrade.services.research_service import ResearchService
+
+
+class ResearchRequest(BaseModel):
+    question: str = Field(
+        min_length=3,
+        max_length=2000,
+    )
+
+
+class ResearchResponse(BaseModel):
+    answer: str
+    evidence: list[str]
+    retrieved_chunks: int
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Load the trained model once during API startup.
+    # Load the trained prediction model once.
     app.state.tcn_model = TCNInference.load(MODEL_PATH)
+
+    # Create one reusable research service.
+    app.state.research_service = ResearchService()
+
     yield
-    # Application shutdown.
+
+    # Close the Qdrant connection during shutdown.
+    app.state.research_service.qdrant_client.close()
 
 
 app = FastAPI(
     title="GlobalTrade Intelligence AI",
-    description="XAU/USD market prediction API",
-    version="0.1.0",
+    description="Market prediction and research API",
+    version="0.2.0",
     lifespan=lifespan,
 )
 
@@ -43,4 +64,23 @@ def predict(request: Request):
         raise HTTPException(
             status_code=500,
             detail=str(error),
+        ) from error
+
+
+@app.post(
+    "/research/ask",
+    response_model=ResearchResponse,
+)
+def ask_research(
+    payload: ResearchRequest,
+    request: Request,
+):
+    try:
+        return request.app.state.research_service.ask(
+            payload.question
+        )
+    except Exception as error:
+        raise HTTPException(
+            status_code=503,
+            detail="Research service is temporarily unavailable.",
         ) from error

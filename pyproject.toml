@@ -17,6 +17,7 @@ dependencies = [
     "pyarrow",
     "torch",
     "scikit-learn",
+    "qdrant-client",
 ]
 
 [tool.setuptools.packages.find]
