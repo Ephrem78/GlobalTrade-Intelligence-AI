@@ -3,8 +3,10 @@ import time
 from collections import deque
 from datetime import datetime, timezone
 from pathlib import Path
+from globaltrade.data.mt5_recovery import load_last_saved_tick_msc
 
 import MetaTrader5 as mt5
+
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 MT5_PATH = r"C:\Program Files\Vantage Markets MT5 Terminal\terminal64.exe"
@@ -100,9 +102,19 @@ def main():
         mt5.shutdown()
         raise RuntimeError("Initial broker timestamp is invalid.")
 
-    # Start with a one-second overlap to capture recent ticks.
-    # Preserve the broker timestamp without correcting its timezone.
-    cursor_msc = max(0, latest_tick.time_msc - 1000)
+    # Recover from the latest timestamp saved in previous CSV files.
+    last_saved_msc = load_last_saved_tick_msc(OUTPUT_DIR)
+
+    if last_saved_msc is not None:
+        cursor_msc = max(0, last_saved_msc - 1000)
+
+        print("Restart recovery enabled.")
+        print("Last saved broker timestamp:", last_saved_msc)
+    else:
+        cursor_msc = max(0, latest_tick.time_msc - 1000)
+
+        print("No previous tick history found.")
+        print("Starting from the latest available quote.")
 
     print("Tick collection started.")
     print("Output:", output_path)
@@ -154,6 +166,22 @@ def main():
                     continue
 
                 if len(ticks) == 0:
+                    now = time.monotonic()
+
+                    if now - last_report >= 60:
+                        elapsed = int(now - start_time)
+
+                        print(
+                            f"Collector alive | "
+                            f"Collected: {collected} | "
+                            f"Duplicates: {duplicates} | "
+                            f"Invalid: {invalid} | "
+                            f"Elapsed: {elapsed}s | "
+                            f"No new ticks"
+                        )
+
+                        last_report = now
+
                     time.sleep(POLL_INTERVAL_SECONDS)
                     continue
 

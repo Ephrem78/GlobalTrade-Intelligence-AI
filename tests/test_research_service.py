@@ -32,6 +32,7 @@ class TestResearchService(unittest.TestCase):
         # Check that the service does not invent an answer.
         self.assertEqual(result["retrieved_chunks"], 0)
         self.assertEqual(result["evidence"], [])
+        self.assertEqual(result["evidence_details"], [])
         self.assertIn(
             "could not find relevant research evidence",
             result["answer"],
@@ -145,6 +146,17 @@ class TestResearchService(unittest.TestCase):
         self.assertIn(
             "did not generate inline citations",
             result["answer"],
+        )
+
+        self.assertEqual(
+            result["evidence_details"],
+            [
+                {
+                    "source": "research.md",
+                    "chunk_index": 2,
+                    "text": "The historical win rate was 55.28%.",
+                }
+            ],
         )
 
 

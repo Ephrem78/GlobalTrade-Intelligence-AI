@@ -111,6 +111,7 @@ class ResearchService:
                     "I could not find relevant "
                     "research evidence."
                 ),
+                "evidence_details": [],
                 "evidence": [],
                 "retrieved_chunks": 0,
             }
@@ -118,9 +119,16 @@ class ResearchService:
         context_parts = []
         allowed_citations = set()
         evidence_references = []
+        evidence_details = []
 
         for chunk in retrieved_chunks:
             payload = chunk.payload
+
+            evidence_details.append({
+                "source": payload["source"],
+                "chunk_index": payload["chunk_index"],
+                "text": payload["text"],
+            })
 
             source = payload["source"]
             chunk_index = payload["chunk_index"]
@@ -135,12 +143,11 @@ class ResearchService:
 
             context_parts.append(
                 f"""
-SOURCE: {source}
-CHUNK: {chunk_index}
-CITATION: {citation}
-CONTENT:
-{payload['text']}
-"""
+                    SOURCE: {source}
+                    CHUNK: {chunk_index}
+                    CITATION: {citation}
+                    CONTENT:{payload['text']}
+                """
             )
 
         context = "\n".join(context_parts)
@@ -242,6 +249,7 @@ CITATION REQUIREMENTS:
         return {
             "answer": answer,
             "evidence": evidence_references,
+            "evidence_details": evidence_details,
             "retrieved_chunks": len(retrieved_chunks),
         }
 
