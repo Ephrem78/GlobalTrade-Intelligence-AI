@@ -133,6 +133,7 @@ class MarketResearchAgent:
                     "not_requested",
                 ),
                 "findings": research_data.get("answer"),
+                "claims": research_data.get("claims", []),
                 "evidence": research_data.get("evidence", []),
                 "evidence_details": research_data.get(
                     "evidence_details",

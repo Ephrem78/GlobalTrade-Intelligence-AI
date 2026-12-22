@@ -17,7 +17,7 @@ class OllamaGroundingJudge:
         self.ollama_url = ollama_url
         self.model = model
 
-    def __call__(self, answer, evidence_details):
+    def __call__(self, answer, evidence_details, structured_claims=None,):
         evidence = []
 
         for item in evidence_details:
@@ -34,6 +34,7 @@ class OllamaGroundingJudge:
         prompt = {
             "answer": answer,
             "evidence": evidence,
+            "structured_claims": structured_claims,
         }
 
         result = self.post_json(
@@ -48,19 +49,28 @@ class OllamaGroundingJudge:
                 "messages": [
                     {
                         "role": "system",
-                        "content": (
-                            "Evaluate factual claims in the answer "
-                            "using only the supplied evidence.\n"
-                            "Extract each factual claim separately.\n"
-                            "For each claim, identify its exact "
-                            "citation reference from the answer.\n"
-                            "If there is no citation, use null.\n"
+                                                "content": (
+                            "Evaluate factual claims using only "
+                            "the supplied evidence.\n"
+                            "If structured_claims are supplied, "
+                            "evaluate those exact claims in their "
+                            "original order. Do not invent or omit "
+                            "claims.\n"
+                            "For each structured claim, use only "
+                            "its own candidate citations. Never "
+                            "borrow a citation from another claim.\n"
+                            "If a claim has no candidate citations, "
+                            "return null for its citation and use "
+                            "insufficient as its verdict.\n"
+                            "If structured_claims are not supplied, "
+                            "extract each factual claim from the "
+                            "answer separately.\n"
                             "A claim is supported only when its "
                             "cited evidence directly supports it.\n"
                             "A claim is contradicted when its "
                             "cited evidence conflicts with it.\n"
-                            "Use insufficient when the evidence "
-                            "does not establish the claim.\n"
+                            "Use insufficient when evidence does "
+                            "not establish the claim.\n"
                             "Do not use outside knowledge.\n"
                             "Return JSON with this structure:\n"
                             "{"
@@ -127,10 +137,22 @@ class GroundingEvaluator:
             }
 
         try:
-            judgment = self.judge_function(
-                answer,
-                evidence_details,
-            )
+            structured_claims = research.get("claims")
+
+            if (
+                isinstance(structured_claims, list)
+                and structured_claims
+            ):
+                judgment = self.judge_function(
+                    answer,
+                    evidence_details,
+                    structured_claims,
+                )
+            else:
+                judgment = self.judge_function(
+                    answer,
+                    evidence_details,
+                )
 
             claims = judgment["claims"]
 
@@ -162,7 +184,41 @@ class GroundingEvaluator:
 
             validated_claims = []
 
-            for item in claims:
+            validated_claims = []
+
+            for claim_index, item in enumerate(claims):
+                claim_specific_references = None
+
+                if (
+                    isinstance(structured_claims, list)
+                    and structured_claims
+                ):
+                    if claim_index >= len(structured_claims):
+                        raise ValueError(
+                            "The judge returned more claims "
+                            "than the research service supplied."
+                        )
+
+                    source_claim = structured_claims[claim_index]
+
+                    if not isinstance(source_claim, dict):
+                        raise ValueError(
+                            "Invalid structured research claim."
+                        )
+
+                    claim_text = source_claim.get("text")
+
+                    if (
+                        not isinstance(claim_text, str)
+                        or not claim_text.strip()
+                    ):
+                        raise ValueError(
+                            "Invalid structured research claim text."
+                        )
+
+                    claim_specific_references = set(
+                        source_claim.get("citations", [])
+                    )
                 if not isinstance(item, dict):
                     raise ValueError(
                         "Invalid claim structure."
@@ -183,35 +239,34 @@ class GroundingEvaluator:
                         "Invalid claim judgment."
                     )
 
-                # Recover only when the model incorrectly returns
-                # JSON null as the string "null".
-                if citation == "null":
-                    citation = recoverable_citation
-
-                elif citation in ("None", ""):
+                if (
+                    not isinstance(citation, str)
+                    or citation in ("null", "None", "")
+                ):
                     citation = None
 
                 if citation is not None:
                     if (
-                        not isinstance(citation, str)
-                        or citation not in valid_references
+                        citation not in valid_references
+                        or citation not in answer_citations
                     ):
-                        raise ValueError(
-                            "The judge returned an "
-                            "unknown evidence reference."
-                        )
+                        citation = None
 
-                    if citation not in answer_citations:
-                        raise ValueError(
-                            "The judge returned a citation "
-                            "that does not appear in the answer."
-                        )
-
+                    if (
+                        citation is not None
+                        and claim_specific_references is not None
+                        and citation not in claim_specific_references
+                    ):
+                        citation = None
                 if citation is None:
                     verdict = "insufficient"
 
                 validated_claims.append({
-                    "claim": claim,
+                    "claim": (
+                        claim_text
+                        if claim_specific_references is not None
+                        else claim
+                    ),
                     "citation": citation,
                     "verdict": verdict,
                     "reason": reason,
@@ -234,4 +289,5 @@ class GroundingEvaluator:
                 "passed": None,
                 "claims": [],
                 "error_type": type(error).__name__,
+                "error": str(error),
             }

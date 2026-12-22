@@ -147,11 +147,12 @@ class TestGroundingEvaluator(unittest.TestCase):
             self.research
         )
 
-        self.assertEqual(result["status"], "error")
-        self.assertIsNone(result["passed"])
+        self.assertEqual(result["status"], "completed")
+        self.assertFalse(result["passed"])
+        self.assertIsNone(result["claims"][0]["citation"])
         self.assertEqual(
-            result["error_type"],
-            "ValueError",
+            result["claims"][0]["verdict"],
+            "insufficient",
         )
 
     def test_citation_not_present_in_answer_is_rejected(self):
@@ -183,11 +184,12 @@ class TestGroundingEvaluator(unittest.TestCase):
             self.research
         )
 
-        self.assertEqual(result["status"], "error")
-        self.assertIsNone(result["passed"])
+        self.assertEqual(result["status"], "completed")
+        self.assertFalse(result["passed"])
+        self.assertIsNone(result["claims"][0]["citation"])
         self.assertEqual(
-            result["error_type"],
-            "ValueError",
+            result["claims"][0]["verdict"],
+            "insufficient",
         )
 
     def test_malformed_judge_response_is_handled(self):
@@ -229,6 +231,146 @@ class TestGroundingEvaluator(unittest.TestCase):
         )
         self.assertFalse(result["passed"])
         self.judge.assert_not_called()
+
+    
+    def test_single_citation_is_not_recovered_for_multiple_claims(self):
+        self.judge.return_value = {
+            "claims": [
+                {
+                    "claim": "The historical win rate was 55%.",
+                    "citation": (
+                        "[source: research.md, chunk: 0]"
+                    ),
+                    "verdict": "supported",
+                    "reason": "The evidence states 55%.",
+                },
+                {
+                    "claim": "Gold will rise tomorrow.",
+                    "citation": "null",
+                    "verdict": "supported",
+                    "reason": "No direct evidence supplied.",
+                },
+            ]
+        }
+
+        result = self.evaluator.evaluate(
+            self.research
+        )
+
+        self.assertEqual(result["status"], "completed")
+        self.assertFalse(result["passed"])
+
+        self.assertEqual(
+            result["claims"][0]["citation"],
+            "[source: research.md, chunk: 0]",
+        )
+        self.assertEqual(
+            result["claims"][0]["verdict"],
+            "supported",
+        )
+
+        self.assertIsNone(
+            result["claims"][1]["citation"]
+        )
+        self.assertEqual(
+            result["claims"][1]["verdict"],
+            "insufficient",
+        )
+
+    def test_string_null_is_treated_as_missing_citation(self):
+        self.judge.return_value = {
+            "claims": [
+                {
+                    "claim": "Gold will rise tomorrow.",
+                    "citation": "null",
+                    "verdict": "supported",
+                    "reason": "No citation was provided.",
+                }
+            ]
+        }
+
+        result = self.evaluator.evaluate(
+            self.research
+        )
+
+        self.assertEqual(result["status"], "completed")
+        self.assertFalse(result["passed"])
+        self.assertIsNone(result["claims"][0]["citation"])
+        self.assertEqual(
+            result["claims"][0]["verdict"],
+            "insufficient",
+        )
+
+    
+    def test_claim_cannot_borrow_another_claims_citation(self):
+        self.research["claims"] = [
+            {
+                "text": "The historical win rate was 55%.",
+                "citations": [
+                    "[source: research.md, chunk: 0]"
+                ],
+                "evidence_refs": [
+                    {
+                        "source": "research.md",
+                        "chunk_index": 0,
+                    }
+                ],
+                "citation_status": "referenced",
+            },
+            {
+                "text": "Gold will rise tomorrow.",
+                "citations": [],
+                "evidence_refs": [],
+                "citation_status": "unreferenced",
+            },
+        ]
+
+        self.judge.return_value = {
+            "claims": [
+                {
+                    "claim": "The historical win rate was 55%.",
+                    "citation": (
+                        "[source: research.md, chunk: 0]"
+                    ),
+                    "verdict": "supported",
+                    "reason": "The evidence states 55%.",
+                },
+                {
+                    "claim": "Gold will rise tomorrow.",
+                    "citation": (
+                        "[source: research.md, chunk: 0]"
+                    ),
+                    "verdict": "supported",
+                    "reason": "The model reused another claim's citation.",
+                },
+            ]
+        }
+
+        result = self.evaluator.evaluate(
+            self.research
+        )
+
+        self.assertEqual(result["status"], "completed")
+        self.assertFalse(result["passed"])
+
+        self.assertEqual(
+            result["claims"][0]["verdict"],
+            "supported",
+        )
+
+        self.assertIsNone(
+            result["claims"][1]["citation"]
+        )
+
+        self.assertEqual(
+            result["claims"][1]["verdict"],
+            "insufficient",
+        )
+
+        self.assertEqual(
+            result["claims"][1]["claim"],
+            "Gold will rise tomorrow.",
+        )
 
 
 if __name__ == "__main__":

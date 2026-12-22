@@ -9,7 +9,6 @@ and runs the trained TCN model.
 from pathlib import Path
 import pandas as pd
 
-from globaltrade.data.mt5_history import load_recent_m15
 from globaltrade.data.market_data import (
     add_price_features,
     add_atr_feature,
@@ -74,7 +73,7 @@ def generate_live_prediction(model=None):
     """
     Generate a SHORT probability from recent MT5 market data.
     """
-
+    from globaltrade.data.mt5_history import load_recent_m15
     # Load recent completed M15 candles.
     data = load_recent_m15(count=300)
 
