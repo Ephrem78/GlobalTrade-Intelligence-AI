@@ -7,6 +7,8 @@ Does not train or modify the model.
 
 from pathlib import Path
 
+from globaltrade.models.features import add_tcn_features
+
 import numpy as np
 import pandas as pd
 import torch
@@ -144,6 +146,31 @@ class TCNInference:
             feature_columns=checkpoint["feature_columns"],
         )
 
+    @classmethod
+    def load_from_mlflow(
+        cls,
+        run_id,
+        tracking_uri,
+        artifact_path="model/xauusd_short_tcn_4r.pt",
+    ):
+        import mlflow
+
+        try:
+            checkpoint_path = mlflow.artifacts.download_artifacts(
+                run_id=run_id,
+                artifact_path=artifact_path,
+                tracking_uri=tracking_uri,
+            )
+
+            return cls.load(checkpoint_path)
+
+        except Exception as exc:
+            raise RuntimeError(
+                f"Failed to load TCN model from MLflow. "
+                f"Run ID: {run_id}"
+            ) from exc
+
+        
     def predict_probability(self, feature_frame):
         """
         Return the model probability for a profitable SHORT outcome.
@@ -158,6 +185,8 @@ class TCNInference:
 
         if not isinstance(feature_frame, pd.DataFrame):
             raise TypeError("Input must be a pandas DataFrame.")
+
+        feature_frame = add_tcn_features(feature_frame)
 
         required_columns = (
             self.feature_columns + ["signal_time"]

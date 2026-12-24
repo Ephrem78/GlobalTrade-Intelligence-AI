@@ -3,10 +3,9 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from globaltrade.models.tcn import TCNInference
 from globaltrade.prediction.pipeline import (
     generate_prediction,
-    MODEL_PATH,
+    load_tcn_model,
 )
 from globaltrade.agents.market_research_agent import (
     MarketResearchAgent,
@@ -44,8 +43,8 @@ class AgentRequest(BaseModel):
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Load the trained prediction model once.
-    app.state.tcn_model = TCNInference.load(MODEL_PATH)
+    # Load the trained prediction model from MLflow once.
+    app.state.tcn_model = load_tcn_model()
 
     # Create one reusable research service.
     app.state.research_service = ResearchService()

@@ -1,10 +1,12 @@
+
 import copy
 import random
 import time
+from pathlib import Path
 
+import mlflow
 import numpy as np
 import pandas as pd
-from pathlib import Path
 import torch
 from sklearn.metrics import (
     balanced_accuracy_score,
@@ -29,6 +31,7 @@ MAX_EPOCHS = 40
 LEARNING_RATE = 0.001
 PATIENCE = 6
 SEED = 42
+MLFLOW_EXPERIMENT_NAME = "xauusd-short-tcn-docker"
 
 
 class CausalConv1d(nn.Module):
@@ -178,221 +181,268 @@ def main():
 
     torch.set_num_threads(4)
 
-    data = load_dataset()
+    mlflow.set_tracking_uri("http://host.docker.internal:5000")
+    mlflow.set_experiment(MLFLOW_EXPERIMENT_NAME)
 
-    train, validation, test = (
-        create_chronological_splits(data)
-    )
+    with mlflow.start_run(run_name="short-tcn-training"):
 
-    scaler = StandardScaler()
+        mlflow.log_params({
+            "model": "TCN",
+            "target": "short_profitable",
+            "sequence_length": SEQUENCE_LENGTH,
+            "hidden_size": HIDDEN_SIZE,
+            "batch_size": BATCH_SIZE,
+            "max_epochs": MAX_EPOCHS,
+            "learning_rate": LEARNING_RATE,
+            "patience": PATIENCE,
+            "seed": SEED,
+            "weight_decay": 0.0001,
+            "optimizer": "Adam",
+            "loss_function": "BCEWithLogitsLoss",
+            "dataset": "data/processed/xauusd_m15_dataset_4r.parquet",
+            "test_data_used": False,
+        })
 
-    train_features = scaler.fit_transform(
-        train[FEATURE_COLUMNS]
-    )
+        data = load_dataset()
 
-    validation_features = scaler.transform(
-        validation[FEATURE_COLUMNS]
-    )
+        train, validation, test = (
+            create_chronological_splits(data)
+        )
 
-    X_train, y_train, _ = create_sequences(
-        train,
-        train_features,
-    )
+        scaler = StandardScaler()
 
-    X_val, y_val, validation_pnl = create_sequences(
-        validation,
-        validation_features,
-    )
+        train_features = scaler.fit_transform(
+            train[FEATURE_COLUMNS]
+        )
 
-    print("TCN DATASET")
-    print("=" * 50)
-    print(f"Training sequences: {len(X_train)}")
-    print(f"Validation sequences: {len(X_val)}")
-    print(f"Test reserved: {len(test)}")
-    print(f"Sequence length: {SEQUENCE_LENGTH}")
-    print(f"Features per observation: {len(FEATURE_COLUMNS)}")
-    print(f"Training profitable rate: {y_train.mean():.4f}")
-    print(f"Validation profitable rate: {y_val.mean():.4f}")
+        validation_features = scaler.transform(
+            validation[FEATURE_COLUMNS]
+        )
 
-    train_dataset = TensorDataset(
-        torch.from_numpy(X_train),
-        torch.from_numpy(y_train),
-    )
+        X_train, y_train, _ = create_sequences(
+            train,
+            train_features,
+        )
 
-    train_loader = DataLoader(
-        train_dataset,
-        batch_size=BATCH_SIZE,
-        shuffle=True,
-    )
+        X_val, y_val, validation_pnl = create_sequences(
+            validation,
+            validation_features,
+        )
 
-    X_val_tensor = torch.from_numpy(X_val).to(device)
-    y_val_tensor = torch.from_numpy(y_val).to(device)
+        print("TCN DATASET")
+        print("=" * 50)
+        print(f"Training sequences: {len(X_train)}")
+        print(f"Validation sequences: {len(X_val)}")
+        print(f"Test reserved: {len(test)}")
+        print(f"Sequence length: {SEQUENCE_LENGTH}")
+        print(f"Features per observation: {len(FEATURE_COLUMNS)}")
+        print(f"Training profitable rate: {y_train.mean():.4f}")
+        print(f"Validation profitable rate: {y_val.mean():.4f}")
 
-    model = TCNClassifier(
-        input_size=len(FEATURE_COLUMNS),
-        hidden_size=HIDDEN_SIZE,
-    ).to(device)
+        train_dataset = TensorDataset(
+            torch.from_numpy(X_train),
+            torch.from_numpy(y_train),
+        )
 
-    criterion = nn.BCEWithLogitsLoss()
+        train_loader = DataLoader(
+            train_dataset,
+            batch_size=BATCH_SIZE,
+            shuffle=True,
+        )
 
-    optimizer = torch.optim.Adam(
-        model.parameters(),
-        lr=LEARNING_RATE,
-        weight_decay=0.0001,
-    )
+        X_val_tensor = torch.from_numpy(X_val).to(device)
+        y_val_tensor = torch.from_numpy(y_val).to(device)
 
-    best_validation_loss = float("inf")
-    best_state = None
-    epochs_without_improvement = 0
+        model = TCNClassifier(
+            input_size=len(FEATURE_COLUMNS),
+            hidden_size=HIDDEN_SIZE,
+        ).to(device)
 
-    start_time = time.time()
+        criterion = nn.BCEWithLogitsLoss()
 
-    print("\nTRAINING TCN")
-    print("=" * 50)
+        optimizer = torch.optim.Adam(
+            model.parameters(),
+            lr=LEARNING_RATE,
+            weight_decay=0.0001,
+        )
 
-    for epoch in range(MAX_EPOCHS):
-        model.train()
+        best_validation_loss = float("inf")
+        best_state = None
+        epochs_without_improvement = 0
 
-        total_loss = 0.0
+        start_time = time.time()
 
-        for batch_features, batch_targets in train_loader:
-            batch_features = batch_features.to(device)
-            batch_targets = batch_targets.to(device)
+        print("\nTRAINING TCN")
+        print("=" * 50)
 
-            optimizer.zero_grad()
+        for epoch in range(MAX_EPOCHS):
+            model.train()
 
-            logits = model(batch_features)
+            total_loss = 0.0
 
-            loss = criterion(logits, batch_targets)
+            for batch_features, batch_targets in train_loader:
+                batch_features = batch_features.to(device)
+                batch_targets = batch_targets.to(device)
 
-            loss.backward()
+                optimizer.zero_grad()
 
-            optimizer.step()
+                logits = model(batch_features)
 
-            total_loss += loss.item() * len(batch_targets)
+                loss = criterion(logits, batch_targets)
 
-        train_loss = total_loss / len(train_dataset)
+                loss.backward()
 
-        validation_loss, _ = evaluate(
+                optimizer.step()
+
+                total_loss += loss.item() * len(batch_targets)
+
+            train_loss = total_loss / len(train_dataset)
+
+            validation_loss, _ = evaluate(
+                model,
+                X_val_tensor,
+                y_val_tensor,
+                criterion,
+            )
+
+            print(
+                f"Epoch {epoch + 1:02d} | "
+                f"Train loss: {train_loss:.5f} | "
+                f"Validation loss: {validation_loss:.5f}"
+            )
+
+            if validation_loss < best_validation_loss:
+                best_validation_loss = validation_loss
+
+                best_state = copy.deepcopy(
+                    model.state_dict()
+                )
+
+                epochs_without_improvement = 0
+
+            else:
+                epochs_without_improvement += 1
+
+            if epochs_without_improvement >= PATIENCE:
+                print("Early stopping triggered.")
+                break
+
+        training_time = time.time() - start_time
+
+        if best_state is None:
+            raise RuntimeError("No best model state was saved.")
+
+        model.load_state_dict(best_state)
+
+        artifact_dir = Path("artifacts/models")
+        artifact_dir.mkdir(parents=True, exist_ok=True)
+
+        artifact_path = artifact_dir / "xauusd_short_tcn_4r.pt"
+
+        checkpoint = {
+            "model_state_dict": model.state_dict(),
+            "scaler": scaler,
+            "feature_columns": FEATURE_COLUMNS,
+            "model_config": {
+                "input_size": len(FEATURE_COLUMNS),
+                "hidden_size": HIDDEN_SIZE,
+                "sequence_length": SEQUENCE_LENGTH,
+            },
+            "training_config": {
+                "seed": SEED,
+                "batch_size": BATCH_SIZE,
+                "max_epochs": MAX_EPOCHS,
+                "learning_rate": LEARNING_RATE,
+                "weight_decay": 0.0001,
+                "patience": PATIENCE,
+                "device": str(device),
+                "num_threads": 4,
+            },
+            "target": "short_profitable",
+            "dataset": "data/processed/xauusd_m15_dataset_4r.parquet",
+            "best_validation_loss": best_validation_loss,
+            "epochs_completed": epoch + 1,
+        }
+
+        torch.save(checkpoint, artifact_path)
+
+        mlflow.log_artifact(
+            str(artifact_path),
+            artifact_path="model",
+        )
+
+        print(f"Model artifact saved: {artifact_path}")
+
+        _, probabilities = evaluate(
             model,
             X_val_tensor,
             y_val_tensor,
             criterion,
         )
 
-        print(
-            f"Epoch {epoch + 1:02d} | "
-            f"Train loss: {train_loss:.5f} | "
-            f"Validation loss: {validation_loss:.5f}"
+        predictions = (probabilities >= 0.5).astype(int)
+
+        balanced_accuracy = balanced_accuracy_score(
+            y_val, predictions
         )
 
-        if validation_loss < best_validation_loss:
-            best_validation_loss = validation_loss
+        roc_auc = roc_auc_score(
+            y_val, probabilities
+        )
 
-            best_state = copy.deepcopy(
-                model.state_dict()
+        brier_score = brier_score_loss(
+            y_val, probabilities
+        )
+
+        mlflow.log_metrics({
+            "training_time_seconds": training_time,
+            "epochs_completed": epoch + 1,
+            "best_validation_loss": best_validation_loss,
+            "balanced_accuracy": balanced_accuracy,
+            "roc_auc": roc_auc,
+            "brier_score": brier_score,
+        })
+
+        print("\nTCN RESULTS")
+        print("=" * 50)
+        print(f"Training time: {training_time:.2f} seconds")
+        print(f"Epochs completed: {epoch + 1}")
+        print(f"Best validation loss: {best_validation_loss:.5f}")
+        print(f"Balanced accuracy: {balanced_accuracy:.4f}")
+        print(f"ROC-AUC: {roc_auc:.4f}")
+        print(f"Brier score: {brier_score:.4f}")
+
+        ranking = np.argsort(probabilities)[::-1]
+
+        for fraction in (0.10, 0.20):
+            count = max(1, int(len(y_val) * fraction))
+
+            selected = ranking[:count]
+
+            selected_pnl = validation_pnl[selected]
+
+            mlflow.log_metrics({
+                f"top_{int(fraction * 100)}_profitable_rate": float(
+                    (selected_pnl > 0).mean()
+                ),
+                f"top_{int(fraction * 100)}_average_pnl": float(
+                    selected_pnl.mean()
+                ),
+                f"top_{int(fraction * 100)}_total_pnl": float(
+                    selected_pnl.sum()
+                ),
+            })
+
+            print(f"\nTop {int(fraction * 100)}%")
+            print(f"Selected trades: {count}")
+            print(
+                f"Profitable rate: "
+                f"{(selected_pnl > 0).mean():.4f}"
             )
+            print(f"Average P&L: {selected_pnl.mean():.4f}")
+            print(f"Total P&L: {selected_pnl.sum():.4f}")
 
-            epochs_without_improvement = 0
-
-        else:
-            epochs_without_improvement += 1
-
-        if epochs_without_improvement >= PATIENCE:
-            print("Early stopping triggered.")
-            break
-
-    training_time = time.time() - start_time
-
-    if best_state is None:
-        raise RuntimeError("No best model state was saved.")
-
-    model.load_state_dict(best_state)
-
-    artifact_dir = Path("artifacts/models")
-    artifact_dir.mkdir(parents=True, exist_ok=True)
-
-    artifact_path = artifact_dir / "xauusd_short_tcn_4r.pt"
-
-    checkpoint = {
-        "model_state_dict": model.state_dict(),
-        "scaler": scaler,
-        "feature_columns": FEATURE_COLUMNS,
-        "model_config": {
-            "input_size": len(FEATURE_COLUMNS),
-            "hidden_size": HIDDEN_SIZE,
-            "sequence_length": SEQUENCE_LENGTH,
-        },
-        "training_config": {
-            "seed": SEED,
-            "batch_size": BATCH_SIZE,
-            "max_epochs": MAX_EPOCHS,
-            "learning_rate": LEARNING_RATE,
-            "weight_decay": 0.0001,
-            "patience": PATIENCE,
-            "device": str(device),
-            "num_threads": 4,
-        },
-        "target": "short_profitable",
-        "dataset": "data/processed/xauusd_m15_dataset_4r.parquet",
-        "best_validation_loss": best_validation_loss,
-        "epochs_completed": epoch + 1,
-    }
-
-    torch.save(checkpoint, artifact_path)
-
-    print(f"Model artifact saved: {artifact_path}")
-
-    _, probabilities = evaluate(
-        model,
-        X_val_tensor,
-        y_val_tensor,
-        criterion,
-    )
-
-    predictions = (probabilities >= 0.5).astype(int)
-
-    print("\nTCN RESULTS")
-    print("=" * 50)
-    print(f"Training time: {training_time:.2f} seconds")
-    print(f"Epochs completed: {epoch + 1}")
-    print(f"Best validation loss: {best_validation_loss:.5f}")
-
-    print(
-        f"Balanced accuracy: "
-        f"{balanced_accuracy_score(y_val, predictions):.4f}"
-    )
-
-    print(
-        f"ROC-AUC: "
-        f"{roc_auc_score(y_val, probabilities):.4f}"
-    )
-
-    print(
-        f"Brier score: "
-        f"{brier_score_loss(y_val, probabilities):.4f}"
-    )
-
-    ranking = np.argsort(probabilities)[::-1]
-
-    for fraction in (0.10, 0.20):
-        count = max(1, int(len(y_val) * fraction))
-
-        selected = ranking[:count]
-
-        selected_pnl = validation_pnl[selected]
-
-        print(f"\nTop {int(fraction * 100)}%")
-        print(f"Selected trades: {count}")
-        print(
-            f"Profitable rate: "
-            f"{(selected_pnl > 0).mean():.4f}"
-        )
-        print(f"Average P&L: {selected_pnl.mean():.4f}")
-        print(f"Total P&L: {selected_pnl.sum():.4f}")
-
-    print("\nTest data was not used.")
-    print("Test data was not used.")
+        print("\nTest data was not used.")
 
 
 if __name__ == "__main__":

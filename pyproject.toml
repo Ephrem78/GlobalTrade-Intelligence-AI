@@ -18,7 +18,9 @@ dependencies = [
     "torch",
     "scikit-learn",
     "qdrant-client",
+    "mlflow>=3.19,<4",
 ]
 
 [tool.setuptools.packages.find]
 where = ["src"]
+

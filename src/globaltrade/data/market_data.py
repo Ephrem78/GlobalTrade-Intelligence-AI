@@ -140,9 +140,7 @@ def add_price_features(data):
 def add_atr_feature(data):
     data = data.copy()
 
-    session_id = data["new_session"].cumsum()
-
-    previous_close = data.groupby(session_id)["close_bid"].shift(1)
+    previous_close = data["close_bid"].shift(1)
 
     high_low = data["high_bid"] - data["low_bid"]
 
@@ -163,9 +161,10 @@ def add_atr_feature(data):
         axis=1,
     ).max(axis=1)
 
-    data["atr_14"] = data.groupby(session_id)["true_range"].transform(
-        lambda values: values.rolling(window=14).mean()
-    )
+    data["atr_14"] = data["true_range"].rolling(
+        window=14,
+        min_periods=14,
+    ).mean()
 
     return data
 

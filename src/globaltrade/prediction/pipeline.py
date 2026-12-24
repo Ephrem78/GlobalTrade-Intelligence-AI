@@ -5,10 +5,9 @@ Connects historical market data, feature engineering,
 and the trained XAU/USD SHORT TCN model.
 """
 import os
-from pathlib import Path
 
 import pandas as pd
-
+from functools import lru_cache
 from globaltrade.data.market_data import (
     load_dukascopy_parquet,
     align_bid_ask,
@@ -21,19 +20,22 @@ from globaltrade.models.features import add_tcn_features
 from globaltrade.models.tcn import TCNInference
 
 
-PROJECT_ROOT = Path(
-    os.environ.get(
-        "GLOBALTRADE_PROJECT_ROOT",
-        Path(__file__).resolve().parents[3],
-    )
+MLFLOW_TRACKING_URI = os.environ.get(
+    "MLFLOW_TRACKING_URI",
+    "http://localhost:5000",
 )
 
-MODEL_PATH = (
-    PROJECT_ROOT
-    / "artifacts"
-    / "models"
-    / "xauusd_short_tcn_4r.pt"
+TCN_MLFLOW_RUN_ID = os.environ.get(
+    "GLOBALTRADE_TCN_MLFLOW_RUN_ID",
+    "3fa767f279514cd4860b96767632c3bd",
 )
+
+@lru_cache(maxsize=1)
+def load_tcn_model():
+    return TCNInference.load_from_mlflow(
+        run_id=TCN_MLFLOW_RUN_ID,
+        tracking_uri=MLFLOW_TRACKING_URI,
+    )
 
 
 def generate_prediction(model=None):
@@ -82,8 +84,8 @@ def generate_prediction(model=None):
 
     # 8. Load the trained model.
     if model is None:
-        model = TCNInference.load(MODEL_PATH)
-
+        model = load_tcn_model()
+        
     # 9. Generate the latest SHORT probability.
     probability = model.predict_probability(valid_data)
 

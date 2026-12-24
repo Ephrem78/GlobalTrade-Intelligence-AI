@@ -6,10 +6,19 @@ services:
       GLOBALTRADE_PROJECT_ROOT: /app
       GLOBALTRADE_OLLAMA_URL: http://host.docker.internal:11434
       GLOBALTRADE_QDRANT_URL: http://qdrant:6333
+      PYTHONPATH: /app/src
+      MLFLOW_TRACKING_URI: http://host.docker.internal:5000
+      GLOBALTRADE_TCN_MLFLOW_RUN_ID: 3fa767f279514cd4860b96767632c3bd
+      GLOBALTRADE_MT5_BRIDGE_URL: http://172.28.48.1:8001
+      GLOBALTRADE_MT5_BRIDGE_TOKEN: ${GLOBALTRADE_MT5_BRIDGE_TOKEN}
     ports:
       - "8000:8000"
     volumes:
       - ./data/raw/dukascopy_2y/m1/Forex/Metals/XAU-USD:/app/data/raw/dukascopy_2y/m1/Forex/Metals/XAU-USD:ro
+      - ./scripts:/app/scripts:ro
+      - ./src:/app/src:ro
+      - ./data/processed:/app/data/processed:ro
+      - ./artifacts/models:/app/artifacts/models
     restart: unless-stopped
 
   qdrant:
